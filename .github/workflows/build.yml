@@ -66,11 +66,15 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Load AX6000 base config
+      - name: Load AX6000 upstream base config
         working-directory: /workdir/openwrt
         run: |
-          test -f defconfig/mt7986-ax6000_dae.config
-          cp defconfig/mt7986-ax6000_dae.config .config
+          BASE_CONFIG='defconfig/mt7986-ax6000_dae.config'
+          echo "Using upstream base config: $BASE_CONFIG"
+          test -s "$BASE_CONFIG"
+          cp "$BASE_CONFIG" .config
+          grep -q '^CONFIG_TARGET_mediatek=y$' .config
+          grep -q '^CONFIG_TARGET_mediatek_filogic=y$' .config
 
       - name: Apply customer firmware customization
         working-directory: /workdir/openwrt
