@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# This file intentionally triggers the AX6000 build workflow when updated.
+
 config_set() {
   local key="$1"
   sed -i "/^CONFIG_${key}=.*/d;/^# CONFIG_${key} is not set/d" .config
