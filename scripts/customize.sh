@@ -2,6 +2,7 @@
 set -euo pipefail
 
 # This file intentionally triggers the AX6000 build workflow when updated.
+# Rebuild trigger: 2026-08-12 after AX6000 base-config workflow fix.
 
 config_set() {
   local key="$1"
