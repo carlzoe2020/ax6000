@@ -1,0 +1,136 @@
+name: Build Redmi AX6000 110M
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'scripts/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ax6000-110m-build
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Shanghai
+  REPO_URL: https://github.com/padavanonly/immortalwrt-mt798x-6.6
+  REPO_BRANCH: openwrt-24.10-6.6
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Initialize build environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get -qq update
+          sudo bash -c 'bash <(curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+          sudo apt-get -qq install -y jq gzip
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown "$USER:$USER" /workdir
+          df -hT
+
+      - name: Clone ImmortalWrt MT798x source
+        working-directory: /workdir
+        run: |
+          git clone --depth 1 --single-branch -b "$REPO_BRANCH" "$REPO_URL" openwrt
+          ln -s /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+          cd openwrt
+          git rev-parse HEAD
+
+      - name: Update and install feeds
+        working-directory: /workdir/openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load AX6000 base config
+        working-directory: /workdir/openwrt
+        run: |
+          test -f defconfig/mt7986-ax6000_dae.config
+          cp defconfig/mt7986-ax6000_dae.config .config
+
+      - name: Apply customer firmware customization
+        working-directory: /workdir/openwrt
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/scripts/customize.sh"
+          "$GITHUB_WORKSPACE/scripts/customize.sh"
+
+      - name: Validate requested configuration
+        working-directory: /workdir/openwrt
+        run: |
+          grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-openclash=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
+          grep -q '^CONFIG_PACKAGE_dnsmasq-full=y$' .config
+          test -x files/etc/openclash/core/clash_meta
+          grep -q "192.168.6.1" package/base-files/files/bin/config_generate
+          grep -q '^root::' package/base-files/files/etc/shadow
+          ! grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
+          ! grep -q '^CONFIG_PACKAGE_luci-app-ssr-plus=y$' .config
+          ! grep -q '^CONFIG_PACKAGE_luci-app-adguardhome=y$' .config
+          ! grep -q '^CONFIG_PACKAGE_luci-app-mosdns=y$' .config
+          echo 'Configuration validation passed.'
+
+      - name: Download sources
+        working-directory: /workdir/openwrt
+        run: |
+          make download -j8
+          find dl -size -1024c -print -delete || true
+
+      - name: Compile firmware
+        working-directory: /workdir/openwrt
+        run: |
+          make -j"$(($(nproc)+1))" V=s || make -j1 V=s
+
+      - name: Collect and verify firmware
+        id: collect
+        working-directory: /workdir/openwrt
+        run: |
+          TARGET_DIR="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n1)"
+          test -n "$TARGET_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+
+          find "$TARGET_DIR" -maxdepth 1 -type f \
+            \( -name '*xiaomi_redmi-router-ax6000-ubootmod*.bin' -o -name '*xiaomi_redmi-router-ax6000-ubootmod*.itb' \) \
+            -exec cp -v {} "$GITHUB_WORKSPACE/output/" \;
+
+          cp .config "$GITHUB_WORKSPACE/output/build.config"
+          cp files/etc/ax6000-build-info "$GITHUB_WORKSPACE/output/build-info.txt"
+          (cd "$GITHUB_WORKSPACE/output" && sha256sum * > sha256sums)
+
+          echo '===== Output ====='
+          ls -lh "$GITHUB_WORKSPACE/output"
+
+          COUNT="$(find "$GITHUB_WORKSPACE/output" -maxdepth 1 -type f \( -name '*.bin' -o -name '*.itb' \) | wc -l)"
+          test "$COUNT" -ge 1
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Redmi-AX6000-ImmortalWrt-24.10-OpenClash-Argon-110M
+          path: output/*
+          if-no-files-found: error
+          retention-days: 30
