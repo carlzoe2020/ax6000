@@ -71,10 +71,23 @@ jobs:
         run: |
           BASE_CONFIG='defconfig/mt7986-ax6000_dae.config'
           echo "Using upstream base config: $BASE_CONFIG"
-          test -s "$BASE_CONFIG"
+
+          if [ ! -s "$BASE_CONFIG" ]; then
+            echo "::error::Missing or empty upstream base config: $BASE_CONFIG"
+            exit 1
+          fi
+
           cp "$BASE_CONFIG" .config
-          grep -q '^CONFIG_TARGET_mediatek=y$' .config
-          grep -q '^CONFIG_TARGET_mediatek_filogic=y$' .config
+
+          for required_config in \
+            'CONFIG_TARGET_mediatek=y' \
+            'CONFIG_TARGET_mediatek_mt7986=y' \
+            'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y'; do
+            if ! grep -qx "$required_config" .config; then
+              echo "::error::Upstream base config is missing: $required_config"
+              exit 1
+            fi
+          done
 
       - name: Apply customer firmware customization
         working-directory: /workdir/openwrt
