@@ -109,10 +109,16 @@ jobs:
       - name: Validate requested configuration
         working-directory: /workdir/openwrt
         run: |
-          grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-app-openclash=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
-          grep -q '^CONFIG_PACKAGE_dnsmasq-full=y$' .config
+          for required_config in \
+            'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y' \
+            'CONFIG_PACKAGE_luci-app-openclash=y' \
+            'CONFIG_PACKAGE_luci-theme-argon=y' \
+            'CONFIG_PACKAGE_dnsmasq-full=y'; do
+            if ! grep -qx "$required_config" .config; then
+              echo "::error::Final configuration is missing: $required_config"
+              exit 1
+            fi
+          done
           test -x files/etc/openclash/core/clash_meta
           grep -q "192.168.6.1" package/base-files/files/bin/config_generate
           grep -q '^root::' package/base-files/files/etc/shadow

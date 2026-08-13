@@ -4,7 +4,7 @@
 
 **Goal:** Repair the AX6000 GitHub Actions workflow and verify that it produces the requested downloadable firmware Artifact.
 
-**Architecture:** Keep the existing single GitHub Actions workflow and customization script. Make one focused correction to the upstream base-config validation, then use local static checks and the real GitHub Actions build as the authoritative integration test. Inspect and verify the uploaded Artifact before declaring completion.
+**Architecture:** Keep the existing single GitHub Actions workflow and customization script. Correct upstream subtarget normalization and make the customizer's AX6000 selector match its single-profile mode, then use local behavior checks and the real GitHub Actions build as the authoritative integration test. Inspect and verify the uploaded Artifact before declaring completion.
 
 **Tech Stack:** GitHub Actions YAML, Bash, ImmortalWrt/OpenWrt build system, GitHub CLI, GitHub Actions Artifact storage.
 
@@ -28,7 +28,8 @@
 - Modify `.github/workflows/build.yml`: correct and clarify the AX6000 upstream base-config validation; keep build, validation, collection, and upload stages unchanged.
 - Create `tests/fixtures/upstream-openwrt/defconfig/mt7986-ax6000_dae.config`: minimal hand-checked upstream config fixture containing the three required target selections.
 - Create `tests/test_load_base_config.sh`: parse the real workflow step from YAML, execute it against controlled config fixtures, and assert observable exit status and `.config` output.
-- Preserve `scripts/customize.sh`: it owns package selection, OpenClash/Mihomo/Argon integration, LAN address, empty root password, and build metadata.
+- Modify `scripts/customize.sh`: keep its package and defaults ownership, but select AX6000 with the single-profile Kconfig symbol after disabling multi-profile mode.
+- Create `tests/test_select_single_target.sh`: execute the actual target-selection prefix from the customizer and reject the invalid multi-profile device symbol combination.
 - Preserve `README.md`: it already states the requested firmware specification.
 - Use `docs/superpowers/specs/2026-08-13-ax6000-firmware-build-design.md` as the approved requirements source.
 
@@ -171,7 +172,53 @@ git diff --check
 
 Expected: only the base-config validation block, behavioral test, and fixture change; `git diff --check` prints nothing.
 
-### Task 2: Validate Workflow and Firmware Requirements Locally
+### Task 2: Select AX6000 in Single-Profile Mode
+
+**Files:**
+- Modify: `scripts/customize.sh`
+- Modify: `.github/workflows/build.yml`
+- Create: `tests/test_select_single_target.sh`
+- Update: `docs/superpowers/specs/2026-08-13-ax6000-firmware-build-design.md`
+
+**Interfaces:**
+- Consumes: a normalized Filogic `.config` that still contains the upstream multi-profile device selections.
+- Produces: a single-profile `.config` with only `CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y` active.
+
+- [ ] **Step 1: Add a failing behavior test for target selection**
+
+Create `tests/test_select_single_target.sh`. Extract and run the real target-selection prefix from `scripts/customize.sh` against a fixture containing `TARGET_MULTI_PROFILE`, `TARGET_PER_DEVICE_ROOTFS`, and several active `TARGET_DEVICE_*` selections. Assert that the single-profile AX6000 ubootmod symbol exists and that the multi-profile switches and active `TARGET_DEVICE_*` symbols do not.
+
+Run:
+
+```bash
+bash tests/test_select_single_target.sh
+```
+
+Expected before the production fix: exit status 1 because the customizer disables multi-profile mode but leaves the AX6000 selection under the invalid `TARGET_DEVICE_*` namespace.
+
+- [ ] **Step 2: Switch the customizer to the single-profile Kconfig symbol**
+
+In `scripts/customize.sh`:
+
+- make `config_set` and `config_unset` portable by writing through a same-directory `mktemp` file and `mv`;
+- unset `TARGET_MULTI_PROFILE` and `TARGET_PER_DEVICE_ROOTFS`;
+- clear the upstream `TARGET_DEVICE_mediatek_filogic_DEVICE_*` selections;
+- set `TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod`;
+- update the diagnostic grep to report both single- and multi-profile forms.
+
+Update the workflow's final required-config check to require the single-profile AX6000 symbol and emit an explicit error naming any missing configuration.
+
+- [ ] **Step 3: Run the single-profile behavior test**
+
+Run:
+
+```bash
+bash tests/test_select_single_target.sh
+```
+
+Expected: exit status 0; only the single-profile AX6000 ubootmod selector remains active.
+
+### Task 3: Validate Workflow and Firmware Requirements Locally
 
 **Files:**
 - Verify: `.github/workflows/build.yml`
@@ -199,9 +246,12 @@ Run:
 ```bash
 bash -n scripts/customize.sh
 bash -n tests/test_load_base_config.sh
+bash -n tests/test_select_single_target.sh
+bash tests/test_load_base_config.sh
+bash tests/test_select_single_target.sh
 ```
 
-Expected: no output and exit status 0.
+Expected: all commands exit 0; the `bash -n` checks have no output, while the behavior tests may print their normal configuration diagnostics.
 
 - [ ] **Step 3: Verify required firmware configuration is still present**
 
@@ -239,13 +289,15 @@ bash -euo pipefail -c '
 
 Expected: exit status 0; these keys are passed to `config_unset` in the explicit exclusion loop.
 
-### Task 3: Commit and Push the Focused Fix
+### Task 4: Commit and Push the Focused Fix
 
 **Files:**
 - Commit: `.github/workflows/build.yml`
 - Commit: `tests/fixtures/upstream-openwrt/defconfig/mt7986-ax6000_dae.config`
 - Commit: `tests/test_load_base_config.sh`
-- Already committed requirements baseline: `docs/superpowers/specs/2026-08-13-ax6000-firmware-build-design.md`
+- Commit: `scripts/customize.sh`
+- Commit: `tests/test_select_single_target.sh`
+- Commit: `docs/superpowers/specs/2026-08-13-ax6000-firmware-build-design.md`
 - Commit: `docs/superpowers/plans/2026-08-13-ax6000-firmware-build-repair.md`
 
 **Interfaces:**
@@ -262,7 +314,7 @@ git diff --stat HEAD
 git diff --check HEAD
 ```
 
-Expected: only the workflow fix, behavioral test and fixture, and this implementation plan are uncommitted; no whitespace errors.
+Expected: only the workflow fix, customizer fix, both behavior tests and fixture, design update, and this implementation plan are in scope; no whitespace errors.
 
 - [ ] **Step 2: Commit the workflow repair and plan**
 
@@ -270,13 +322,16 @@ Run:
 
 ```bash
 git add .github/workflows/build.yml \
+  scripts/customize.sh \
   tests/fixtures/upstream-openwrt/defconfig/mt7986-ax6000_dae.config \
   tests/test_load_base_config.sh \
+  tests/test_select_single_target.sh \
+  docs/superpowers/specs/2026-08-13-ax6000-firmware-build-design.md \
   docs/superpowers/plans/2026-08-13-ax6000-firmware-build-repair.md
-git commit -m "fix: validate AX6000 MT7986 base config"
+git commit -m "fix: select AX6000 single profile"
 ```
 
-Expected: one new commit containing the focused workflow correction and its execution plan.
+Expected: one new commit containing the focused single-profile correction, its behavior test, and documentation updates.
 
 - [ ] **Step 3: Push `main`**
 
@@ -288,14 +343,14 @@ git push origin main
 
 Expected: both the approved design commit and workflow-fix commit are pushed. The workflow starts because `.github/workflows/build.yml` changed.
 
-### Task 4: Monitor GitHub Actions and Diagnose Only from Real Logs
+### Task 5: Monitor GitHub Actions and Diagnose Only from Real Logs
 
 **Files:**
 - Read remotely: GitHub Actions run, jobs, steps, and logs.
 - Modify no files unless a new failure provides a proven new root cause.
 
 **Interfaces:**
-- Consumes: the workflow run triggered by Task 3.
+- Consumes: the workflow run triggered by Task 4.
 - Produces: either a successful run ID or a complete first-failure log that supports a new single-hypothesis repair cycle.
 
 - [ ] **Step 1: Resolve the newly triggered run**
@@ -337,14 +392,14 @@ gh run view "$RUN_ID" --repo carlzoe2020/ax6000 --log-failed
 
 Record the first failing step, its exact command, stderr, and exit code. Form one explicit root-cause hypothesis and add a new focused task to this plan before changing code; do not combine unrelated fixes.
 
-### Task 5: Download and Verify the Firmware Artifact
+### Task 6: Download and Verify the Firmware Artifact
 
 **Files:**
 - Download temporarily: `/tmp/ax6000-firmware-$RUN_ID/`
 - Do not add generated firmware or artifacts to Git.
 
 **Interfaces:**
-- Consumes: a successful run ID from Task 4.
+- Consumes: a successful run ID from Task 5.
 - Produces: verified firmware filenames, non-zero sizes, metadata, and SHA-256 checksums for handoff.
 
 - [ ] **Step 1: Inspect Artifact metadata**

@@ -37,17 +37,18 @@ CONFIG_TARGET_mediatek_mt7986=y
 CONFIG_TARGET_mediatek_filogic=y
 ```
 
-第一次失败时，工作流的静默 `grep -q` 检查到了这处不一致并返回 1。首轮修复曾直接接受遗留 `mt7986` 符号，使基础加载步骤通过，但真实云端 run `31675112008` 随后证明 `make defconfig` 会丢弃该无定义符号，并连带移除 AX6000 设备选择。最终根因是上游 defconfig 与当前分支实际 Kconfig 子目标名称不一致，而不是文件路径、源码克隆或 feeds 安装失败。
+第一次失败时，工作流的静默 `grep -q` 检查到了这处不一致并返回 1。首轮修复曾直接接受遗留 `mt7986` 符号，使基础加载步骤通过，但真实云端 run `31675112008` 随后证明 `make defconfig` 会丢弃该无定义符号。第二轮 run `31676179693` 证明 Filogic 正规化有效：基础加载步骤通过；同时暴露了后续独立问题——定制脚本关闭 `TARGET_MULTI_PROFILE` 后仍写入只在多设备模式下有效的 `TARGET_DEVICE_...` 设备符号，导致它被 `make defconfig` 丢弃。单设备模式必须使用不带 `TARGET_DEVICE_` 前缀的 `CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y`。
 
 ## 修复设计
 
-仅修改 `.github/workflows/build.yml` 的基础配置加载与校验：
+修复基础配置加载，并使定制阶段使用与单设备模式一致的 Kconfig 设备选择：
 
 1. 保留 `defconfig/mt7986-ax6000_dae.config` 作为上游基础配置。
 2. 复制配置后，如果存在遗留的 `CONFIG_TARGET_mediatek_mt7986=y`，将其正规化为当前源码实际定义的 `CONFIG_TARGET_mediatek_filogic=y`。
 3. 校验 `CONFIG_TARGET_mediatek=y` 和 `CONFIG_TARGET_mediatek_filogic=y`。
 4. 在定制前校验基础配置确实包含 `CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y`。
 5. 为文件缺失和配置不匹配添加明确错误信息，使后续日志直接指出失败条件。
+6. `scripts/customize.sh` 关闭多设备与每设备 rootfs 模式，清除原多设备选择，并设置单设备 AX6000 ubootmod 符号；最终验证检查该单设备符号。
 
 不在这次修复中更换源码仓库、系统版本、设备 target、U-Boot 路线或插件清单。
 
@@ -77,6 +78,7 @@ CONFIG_TARGET_mediatek_filogic=y
 - 工作流 YAML 可以被解析。
 - `scripts/customize.sh` 通过 Bash 语法检查。
 - 基础配置加载会把上游 `mt7986-ax6000_dae.config` 的遗留 MT7986 子目标正规化为当前源码定义的 Filogic 子目标。
+- 单设备选择测试确认定制脚本不会同时关闭多设备模式并保留失效的 `TARGET_DEVICE_...` 选择。
 - 工作流仍校验 OpenClash、Argon、dnsmasq-full、Mihomo、LAN 地址、root 空密码和排除插件。
 
 云端验收：

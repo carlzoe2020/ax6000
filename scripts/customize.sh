@@ -6,24 +6,32 @@ set -euo pipefail
 
 config_set() {
   local key="$1"
-  sed -i "/^CONFIG_${key}=.*/d;/^# CONFIG_${key} is not set/d" .config
+  local config_tmp
+  config_tmp="$(mktemp .config.XXXXXX)"
+  sed "/^CONFIG_${key}=.*/d;/^# CONFIG_${key} is not set/d" .config > "$config_tmp"
+  mv "$config_tmp" .config
   echo "CONFIG_${key}=y" >> .config
 }
 
 config_unset() {
   local key="$1"
-  sed -i "/^CONFIG_${key}=.*/d;/^# CONFIG_${key} is not set/d" .config
+  local config_tmp
+  config_tmp="$(mktemp .config.XXXXXX)"
+  sed "/^CONFIG_${key}=.*/d;/^# CONFIG_${key} is not set/d" .config > "$config_tmp"
+  mv "$config_tmp" .config
   echo "# CONFIG_${key} is not set" >> .config
 }
 
 # ---- Target: only Redmi AX6000 ubootmod image used with tested H-da 110M U-Boot flow ----
 config_unset TARGET_MULTI_PROFILE
+config_unset TARGET_PER_DEVICE_ROOTFS
 config_unset TARGET_DEVICE_mediatek_filogic_DEVICE_glinet_gl-mt6000
 config_unset TARGET_DEVICE_mediatek_filogic_DEVICE_jdcloud_re-cp-03
 config_unset TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6086
 config_unset TARGET_DEVICE_mediatek_filogic_DEVICE_tplink_tl-xdr6088
 config_unset TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-stock
-config_set TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod
+config_unset TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod
+config_set TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod
 
 # ---- Remove extra LuCI applications from upstream defconfig ----
 # Keep only base LuCI, MTK Wi-Fi management, OpenClash and Argon.
@@ -138,4 +146,4 @@ EOF
 make defconfig
 
 echo '===== Selected target / packages ====='
-grep -E 'TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000|PACKAGE_luci-app-openclash|PACKAGE_luci-theme-argon|PACKAGE_dnsmasq-full' .config || true
+grep -E 'TARGET_(DEVICE_)?mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000|PACKAGE_luci-app-openclash|PACKAGE_luci-theme-argon|PACKAGE_dnsmasq-full' .config || true
