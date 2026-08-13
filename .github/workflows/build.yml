@@ -79,9 +79,20 @@ jobs:
 
           cp "$BASE_CONFIG" .config
 
+          # The upstream MT7986 defconfigs still use a legacy target symbol,
+          # while this branch registers the MT798x boards under filogic.
+          if grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' .config; then
+            sed '/^CONFIG_TARGET_mediatek_mt7986=y$/d' .config > .config.normalized
+            mv .config.normalized .config
+            if ! grep -qx 'CONFIG_TARGET_mediatek_filogic=y' .config; then
+              echo 'CONFIG_TARGET_mediatek_filogic=y' >> .config
+            fi
+            echo 'Normalized legacy MT7986 target to mediatek/filogic.'
+          fi
+
           for required_config in \
             'CONFIG_TARGET_mediatek=y' \
-            'CONFIG_TARGET_mediatek_mt7986=y' \
+            'CONFIG_TARGET_mediatek_filogic=y' \
             'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y'; do
             if ! grep -qx "$required_config" .config; then
               echo "::error::Upstream base config is missing: $required_config"

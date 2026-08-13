@@ -42,7 +42,7 @@
 
 **Interfaces:**
 - Consumes: upstream `defconfig/mt7986-ax6000_dae.config` from `openwrt-24.10-6.6`.
-- Produces: `.config` containing `CONFIG_TARGET_mediatek=y`, `CONFIG_TARGET_mediatek_mt7986=y`, and the AX6000 ubootmod device selection before `scripts/customize.sh` runs.
+- Produces: `.config` containing `CONFIG_TARGET_mediatek=y`, `CONFIG_TARGET_mediatek_filogic=y`, and the AX6000 ubootmod device selection before `scripts/customize.sh` runs; the undefined legacy `CONFIG_TARGET_mediatek_mt7986=y` is removed.
 
 - [ ] **Step 1: Write a behavior test for the real workflow step**
 
@@ -86,7 +86,8 @@ grep -v '^CONFIG_TARGET_mediatek_mt7986=y$' "$fixture" \
   > "$invalid_case/defconfig/mt7986-ax6000_dae.config"
 
 (cd "$valid_case" && bash -euo pipefail -c "$step_script")
-grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' "$valid_case/.config"
+grep -qx 'CONFIG_TARGET_mediatek_filogic=y' "$valid_case/.config"
+! grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' "$valid_case/.config"
 
 if (cd "$invalid_case" && bash -euo pipefail -c "$step_script") \
   >"$invalid_case/output.log" 2>&1; then
@@ -94,11 +95,11 @@ if (cd "$invalid_case" && bash -euo pipefail -c "$step_script") \
   exit 1
 fi
 
-grep -q 'Upstream base config is missing: CONFIG_TARGET_mediatek_mt7986=y' \
+grep -q 'Upstream base config is missing: CONFIG_TARGET_mediatek_filogic=y' \
   "$invalid_case/output.log"
 ```
 
-The production mutation this test catches is replacing the required MT7986 target with the nonexistent Filogic subtarget or silently accepting a base config that lacks the MT7986 selection.
+The production mutation this test catches is failing to translate the upstream legacy MT7986 target into the current branch's real Filogic subtarget, which causes `make defconfig` to discard the AX6000 device selection.
 
 - [ ] **Step 2: Run the behavior test and verify the current workflow fails it**
 
@@ -108,7 +109,7 @@ Run:
 bash tests/test_load_base_config.sh
 ```
 
-Expected: exit status 1 during the valid fixture because the current workflow incorrectly requires `CONFIG_TARGET_mediatek_filogic=y`.
+Expected before normalization exists: exit status 1 because the valid upstream fixture still contains the undefined legacy MT7986 target instead of the required Filogic target.
 
 - [ ] **Step 3: Replace the silent validation block with the minimal explicit validation**
 
@@ -125,9 +126,20 @@ Replace lines 72-77 with:
 
           cp "$BASE_CONFIG" .config
 
+          # The upstream MT7986 defconfigs still use a legacy target symbol,
+          # while this branch registers the MT798x boards under filogic.
+          if grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' .config; then
+            sed '/^CONFIG_TARGET_mediatek_mt7986=y$/d' .config > .config.normalized
+            mv .config.normalized .config
+            if ! grep -qx 'CONFIG_TARGET_mediatek_filogic=y' .config; then
+              echo 'CONFIG_TARGET_mediatek_filogic=y' >> .config
+            fi
+            echo 'Normalized legacy MT7986 target to mediatek/filogic.'
+          fi
+
           for required_config in \
             'CONFIG_TARGET_mediatek=y' \
-            'CONFIG_TARGET_mediatek_mt7986=y' \
+            'CONFIG_TARGET_mediatek_filogic=y' \
             'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y'; do
             if ! grep -qx "$required_config" .config; then
               echo "::error::Upstream base config is missing: $required_config"
@@ -146,7 +158,7 @@ Run:
 bash tests/test_load_base_config.sh
 ```
 
-Expected: the valid fixture succeeds and creates `.config`; the invalid fixture fails with the exact missing-MT7986 diagnostic; the test exits 0.
+Expected: the valid legacy fixture is normalized and creates `.config` with Filogic selected; the invalid fixture fails with the exact missing-Filogic diagnostic; the test exits 0.
 
 - [ ] **Step 5: Review the focused diff**
 

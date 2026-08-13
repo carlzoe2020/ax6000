@@ -25,27 +25,27 @@
 
 失败的 GitHub Actions run 是 `31567703974`，重跑后的 job 是 `94045622343`。失败步骤为 `Load AX6000 upstream base config`。
 
-工作流成功找到并复制了 `defconfig/mt7986-ax6000_dae.config`，但随后错误校验了：
-
-```text
-CONFIG_TARGET_mediatek_filogic=y
-```
-
-上游该配置实际使用：
+工作流成功找到并复制了 `defconfig/mt7986-ax6000_dae.config`。该上游配置使用了遗留符号：
 
 ```text
 CONFIG_TARGET_mediatek_mt7986=y
 ```
 
-因此第二个静默 `grep -q` 返回 1，Bash 在 `-e` 模式下退出。文件路径、源码克隆和 feeds 安装不是这次失败的根因。
+但同一分支的 `target/linux/mediatek/Makefile` 注册的 MT798x 子目标实际是：
+
+```text
+CONFIG_TARGET_mediatek_filogic=y
+```
+
+第一次失败时，工作流的静默 `grep -q` 检查到了这处不一致并返回 1。首轮修复曾直接接受遗留 `mt7986` 符号，使基础加载步骤通过，但真实云端 run `31675112008` 随后证明 `make defconfig` 会丢弃该无定义符号，并连带移除 AX6000 设备选择。最终根因是上游 defconfig 与当前分支实际 Kconfig 子目标名称不一致，而不是文件路径、源码克隆或 feeds 安装失败。
 
 ## 修复设计
 
 仅修改 `.github/workflows/build.yml` 的基础配置加载与校验：
 
 1. 保留 `defconfig/mt7986-ax6000_dae.config` 作为上游基础配置。
-2. 校验 `CONFIG_TARGET_mediatek=y`。
-3. 将错误的 `CONFIG_TARGET_mediatek_filogic=y` 校验替换为上游实际的 `CONFIG_TARGET_mediatek_mt7986=y`。
+2. 复制配置后，如果存在遗留的 `CONFIG_TARGET_mediatek_mt7986=y`，将其正规化为当前源码实际定义的 `CONFIG_TARGET_mediatek_filogic=y`。
+3. 校验 `CONFIG_TARGET_mediatek=y` 和 `CONFIG_TARGET_mediatek_filogic=y`。
 4. 在定制前校验基础配置确实包含 `CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y`。
 5. 为文件缺失和配置不匹配添加明确错误信息，使后续日志直接指出失败条件。
 
@@ -76,7 +76,7 @@ CONFIG_TARGET_mediatek_mt7986=y
 
 - 工作流 YAML 可以被解析。
 - `scripts/customize.sh` 通过 Bash 语法检查。
-- 基础配置校验与上游 `mt7986-ax6000_dae.config` 的实际字段一致。
+- 基础配置加载会把上游 `mt7986-ax6000_dae.config` 的遗留 MT7986 子目标正规化为当前源码定义的 Filogic 子目标。
 - 工作流仍校验 OpenClash、Argon、dnsmasq-full、Mihomo、LAN 地址、root 空密码和排除插件。
 
 云端验收：

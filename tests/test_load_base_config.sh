@@ -27,7 +27,8 @@ grep -v '^CONFIG_TARGET_mediatek_mt7986=y$' "$fixture" \
   > "$invalid_case/defconfig/mt7986-ax6000_dae.config"
 
 (cd "$valid_case" && bash -euo pipefail -c "$step_script")
-grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' "$valid_case/.config"
+grep -qx 'CONFIG_TARGET_mediatek_filogic=y' "$valid_case/.config"
+! grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' "$valid_case/.config"
 
 if (cd "$invalid_case" && bash -euo pipefail -c "$step_script") \
   >"$invalid_case/output.log" 2>&1; then
@@ -35,5 +36,5 @@ if (cd "$invalid_case" && bash -euo pipefail -c "$step_script") \
   exit 1
 fi
 
-grep -q 'Upstream base config is missing: CONFIG_TARGET_mediatek_mt7986=y' \
+grep -q 'Upstream base config is missing: CONFIG_TARGET_mediatek_filogic=y' \
   "$invalid_case/output.log"
