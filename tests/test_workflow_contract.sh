@@ -14,8 +14,46 @@ workflow_value() {
   ' "$workflow" "$key"
 }
 
+workflow_step_script() {
+  local step_name="$1"
+  ruby -ryaml -e '
+    workflow = YAML.load_file(ARGV.fetch(0))
+    step = workflow.fetch("jobs").fetch("build").fetch("steps")
+      .find { |candidate| candidate["name"] == ARGV.fetch(1) }
+    abort "Workflow step not found: #{ARGV.fetch(1)}" unless step
+    puts step.fetch("run")
+  ' "$workflow" "$step_name"
+}
+
 test "$(workflow_value REPO_URL)" = 'https://github.com/immortalwrt/immortalwrt'
 test "$(workflow_value REPO_REF)" = 'v23.05.7'
+
+init_script="$(workflow_step_script 'Initialize build environment')"
+compile_script="$(workflow_step_script 'Compile firmware')"
+primary_compile="${compile_script%%||*}"
+
+if grep -Fq 'init_build_environment.sh' <<< "$init_script"; then
+  echo 'Workflow must not use the broad remote ImmortalWrt environment bootstrapper.' >&2
+  exit 1
+fi
+grep -Fq -- '--no-install-recommends' <<< "$init_script"
+grep -Fq 'Acquire::Retries=5' <<< "$init_script"
+grep -Fq 'timeout 20m sudo apt-get' <<< "$init_script"
+grep -Fq 'archive.ubuntu.com' <<< "$init_script"
+
+for forbidden_host_package in \
+  texlive \
+  openjdk \
+  default-jre \
+  nodejs \
+  yarn \
+  golang; do
+  ! grep -Eq "(^|[[:space:]])${forbidden_host_package}([[:space:]]|$)" <<< "$init_script"
+done
+
+grep -Fq 'make -j"$(nproc)"' <<< "$primary_compile"
+! grep -Fq 'V=s' <<< "$primary_compile"
+grep -Fq 'make -j1 V=s' <<< "$compile_script"
 
 grep -Fq 'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000=y' "$workflow"
 ! grep -Fq 'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-stock=y' "$workflow"
