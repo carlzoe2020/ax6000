@@ -57,7 +57,7 @@ for pkg in \
   PACKAGE_ca-bundle \
   PACKAGE_default-settings-chn \
   PACKAGE_firewall4 \
-  PACKAGE_nftables \
+  PACKAGE_nftables-json \
   PACKAGE_kmod-nft-offload \
   PACKAGE_luci \
   PACKAGE_luci-app-firewall \

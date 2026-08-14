@@ -29,7 +29,7 @@ grep -Fq 'Redmi-AX6000-ImmortalWrt-23.05.7-Custom-Uboot-OpenClash-Argon' "$workf
 
 for required in \
   PACKAGE_firewall4 \
-  PACKAGE_nftables \
+  PACKAGE_nftables-json \
   PACKAGE_dnsmasq-full \
   PACKAGE_kmod-nft-tproxy \
   PACKAGE_luci-app-openclash \
