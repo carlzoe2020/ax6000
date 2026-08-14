@@ -17,14 +17,19 @@ CONFIG_TARGET_mediatek_filogic=y
 CONFIG_TARGET_MULTI_PROFILE=y
 CONFIG_TARGET_PER_DEVICE_ROOTFS=y
 CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_glinet_gl-mt6000=y
+CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000=y
 CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-stock=y
 CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y
 EOF
 
 (cd "$test_dir" && bash -euo pipefail -c "$target_script")
 
-grep -qx 'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y' \
+grep -qx 'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000=y' \
   "$test_dir/.config"
 ! grep -q '^CONFIG_TARGET_MULTI_PROFILE=y$' "$test_dir/.config"
 ! grep -q '^CONFIG_TARGET_PER_DEVICE_ROOTFS=y$' "$test_dir/.config"
 ! grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_.*=y$' "$test_dir/.config"
+! grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-stock=y$' \
+  "$test_dir/.config"
+! grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y$' \
+  "$test_dir/.config"

@@ -1,4 +1,4 @@
-name: Build Redmi AX6000 110M
+name: Build Redmi AX6000 ImmortalWrt 23.05.7
 
 on:
   workflow_dispatch:
@@ -12,13 +12,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ax6000-110m-build
+  group: ax6000-immortalwrt-23.05.7-custom-uboot
   cancel-in-progress: true
 
 env:
   TZ: Asia/Shanghai
-  REPO_URL: https://github.com/padavanonly/immortalwrt-mt798x-6.6
-  REPO_BRANCH: openwrt-24.10-6.6
+  REPO_URL: https://github.com/immortalwrt/immortalwrt
+  REPO_REF: v23.05.7
 
 jobs:
   build:
@@ -52,12 +52,13 @@ jobs:
           sudo chown "$USER:$USER" /workdir
           df -hT
 
-      - name: Clone ImmortalWrt MT798x source
+      - name: Clone official ImmortalWrt 23.05.7 source
         working-directory: /workdir
         run: |
-          git clone --depth 1 --single-branch -b "$REPO_BRANCH" "$REPO_URL" openwrt
+          git clone --depth 1 --single-branch --branch "$REPO_REF" "$REPO_URL" openwrt
           ln -s /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
           cd openwrt
+          test "$(git describe --tags --exact-match)" = "$REPO_REF"
           git rev-parse HEAD
 
       - name: Update and install feeds
@@ -66,41 +67,7 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Load AX6000 upstream base config
-        working-directory: /workdir/openwrt
-        run: |
-          BASE_CONFIG='defconfig/mt7986-ax6000_dae.config'
-          echo "Using upstream base config: $BASE_CONFIG"
-
-          if [ ! -s "$BASE_CONFIG" ]; then
-            echo "::error::Missing or empty upstream base config: $BASE_CONFIG"
-            exit 1
-          fi
-
-          cp "$BASE_CONFIG" .config
-
-          # The upstream MT7986 defconfigs still use a legacy target symbol,
-          # while this branch registers the MT798x boards under filogic.
-          if grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' .config; then
-            sed '/^CONFIG_TARGET_mediatek_mt7986=y$/d' .config > .config.normalized
-            mv .config.normalized .config
-            if ! grep -qx 'CONFIG_TARGET_mediatek_filogic=y' .config; then
-              echo 'CONFIG_TARGET_mediatek_filogic=y' >> .config
-            fi
-            echo 'Normalized legacy MT7986 target to mediatek/filogic.'
-          fi
-
-          for required_config in \
-            'CONFIG_TARGET_mediatek=y' \
-            'CONFIG_TARGET_mediatek_filogic=y' \
-            'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y'; do
-            if ! grep -qx "$required_config" .config; then
-              echo "::error::Upstream base config is missing: $required_config"
-              exit 1
-            fi
-          done
-
-      - name: Apply customer firmware customization
+      - name: Apply AX6000 customization
         working-directory: /workdir/openwrt
         run: |
           chmod +x "$GITHUB_WORKSPACE/scripts/customize.sh"
@@ -110,22 +77,32 @@ jobs:
         working-directory: /workdir/openwrt
         run: |
           for required_config in \
-            'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y' \
+            'CONFIG_TARGET_mediatek=y' \
+            'CONFIG_TARGET_mediatek_filogic=y' \
+            'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000=y' \
+            'CONFIG_PACKAGE_firewall4=y' \
+            'CONFIG_PACKAGE_nftables=y' \
+            'CONFIG_PACKAGE_dnsmasq-full=y' \
+            'CONFIG_PACKAGE_kmod-nft-tproxy=y' \
             'CONFIG_PACKAGE_luci-app-openclash=y' \
             'CONFIG_PACKAGE_luci-theme-argon=y' \
-            'CONFIG_PACKAGE_dnsmasq-full=y'; do
+            'CONFIG_PACKAGE_luci-app-argon-config=y'; do
             if ! grep -qx "$required_config" .config; then
               echo "::error::Final configuration is missing: $required_config"
               exit 1
             fi
           done
+
+          if grep -Eq '^CONFIG_TARGET(_DEVICE)?_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-(stock|ubootmod)=y$' .config; then
+            echo '::error::A wrong AX6000 partition-layout target is active.'
+            exit 1
+          fi
+
           test -x files/etc/openclash/core/clash_meta
-          grep -q "192.168.6.1" package/base-files/files/bin/config_generate
+          grep -q "192.168.6.1" files/etc/uci-defaults/99-customer-defaults
+          grep -q "255.255.255.0" files/etc/uci-defaults/99-customer-defaults
+          grep -q "#5e72e4" files/etc/uci-defaults/99-customer-defaults
           grep -q '^root::' package/base-files/files/etc/shadow
-          ! grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
-          ! grep -q '^CONFIG_PACKAGE_luci-app-ssr-plus=y$' .config
-          ! grep -q '^CONFIG_PACKAGE_luci-app-adguardhome=y$' .config
-          ! grep -q '^CONFIG_PACKAGE_luci-app-mosdns=y$' .config
           echo 'Configuration validation passed.'
 
       - name: Download sources
@@ -139,32 +116,45 @@ jobs:
         run: |
           make -j"$(($(nproc)+1))" V=s || make -j1 V=s
 
-      - name: Collect and verify firmware
-        id: collect
+      - name: Collect and verify custom U-Boot firmware
         working-directory: /workdir/openwrt
         run: |
-          TARGET_DIR="$(find bin/targets -mindepth 2 -maxdepth 2 -type d | head -n1)"
-          test -n "$TARGET_DIR"
+          TARGET_DIR='bin/targets/mediatek/filogic'
+          test -d "$TARGET_DIR"
           mkdir -p "$GITHUB_WORKSPACE/output"
 
           find "$TARGET_DIR" -maxdepth 1 -type f \
-            \( -name '*xiaomi_redmi-router-ax6000-ubootmod*.bin' -o -name '*xiaomi_redmi-router-ax6000-ubootmod*.itb' \) \
-            -exec cp -v {} "$GITHUB_WORKSPACE/output/" \;
+            \( -name '*xiaomi_redmi-router-ax6000-squashfs-factory.bin' \
+               -o -name '*xiaomi_redmi-router-ax6000-squashfs-sysupgrade.bin' \) \
+            -print0 | while IFS= read -r -d '' firmware; do
+              basename="$(basename "$firmware")"
+              case "$basename" in
+                *-stock-*|*-ubootmod-*)
+                  echo "::error::Refusing wrong-layout firmware: $basename"
+                  exit 1
+                  ;;
+              esac
+              cp -v "$firmware" "$GITHUB_WORKSPACE/output/"
+            done
 
           cp .config "$GITHUB_WORKSPACE/output/build.config"
           cp files/etc/ax6000-build-info "$GITHUB_WORKSPACE/output/build-info.txt"
-          (cd "$GITHUB_WORKSPACE/output" && sha256sum * > sha256sums)
+          find "$TARGET_DIR" -maxdepth 1 -type f -name '*.manifest' \
+            -exec cp -v {} "$GITHUB_WORKSPACE/output/" \;
+
+          cd "$GITHUB_WORKSPACE/output"
+          FIRMWARE_COUNT="$(find . -maxdepth 1 -type f -name '*.bin' | wc -l)"
+          test "$FIRMWARE_COUNT" -eq 2
+          find . -maxdepth 1 -type f ! -name sha256sums -print0 \
+            | sort -z | xargs -0 sha256sum > sha256sums
 
           echo '===== Output ====='
-          ls -lh "$GITHUB_WORKSPACE/output"
-
-          COUNT="$(find "$GITHUB_WORKSPACE/output" -maxdepth 1 -type f \( -name '*.bin' -o -name '*.itb' \) | wc -l)"
-          test "$COUNT" -ge 1
+          ls -lh
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Redmi-AX6000-ImmortalWrt-24.10-OpenClash-Argon-110M
+          name: Redmi-AX6000-ImmortalWrt-23.05.7-Custom-Uboot-OpenClash-Argon
           path: output/*
           if-no-files-found: error
           retention-days: 30
