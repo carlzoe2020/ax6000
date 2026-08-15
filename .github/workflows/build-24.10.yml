@@ -1,0 +1,308 @@
+name: Build Redmi AX6000 ImmortalWrt 24.10-6.6 H-da 110M
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-24.10.yml'
+      - 'scripts/customize-24.10.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ax6000-immortalwrt-24.10-6.6-hanwckf-110m
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Shanghai
+  REPO_URL: https://github.com/padavanonly/immortalwrt-mt798x-6.6
+  REPO_BRANCH: openwrt-24.10-6.6
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Initialize build environment
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt_options=(
+            -o Acquire::Retries=5
+            -o Acquire::http::Timeout=30
+            -o Acquire::https::Timeout=30
+          )
+          packages=(
+            ack
+            autoconf
+            automake
+            autopoint
+            binutils
+            bison
+            build-essential
+            bzip2
+            ccache
+            clang
+            cmake
+            cpio
+            curl
+            device-tree-compiler
+            file
+            flex
+            g++
+            g++-multilib
+            gawk
+            gcc-multilib
+            gettext
+            git
+            gperf
+            gzip
+            help2man
+            intltool
+            jq
+            libelf-dev
+            libglib2.0-dev
+            libgmp3-dev
+            libltdl-dev
+            libmpc-dev
+            libmpfr-dev
+            libncurses-dev
+            libpython3-dev
+            libreadline-dev
+            libssl-dev
+            libtool
+            libyaml-dev
+            lld
+            llvm
+            ninja-build
+            p7zip-full
+            patch
+            pkgconf
+            python3
+            python3-pip
+            python3-ply
+            python3-pyelftools
+            python3-setuptools
+            re2c
+            rsync
+            scons
+            squashfs-tools
+            swig
+            unzip
+            wget
+            xxd
+            zlib1g-dev
+          )
+
+          sudo apt-get "${apt_options[@]}" -qq update
+          if ! timeout 20m sudo apt-get "${apt_options[@]}" -qq install -y \
+            --no-install-recommends "${packages[@]}"; then
+            echo '::warning::Primary Ubuntu package mirror was too slow; retrying from archive.ubuntu.com.'
+            if [ -f /etc/apt/apt-mirrors.txt ]; then
+              sudo sed -i \
+                's|http://azure.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g; s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
+                /etc/apt/apt-mirrors.txt
+            fi
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              sudo sed -i \
+                's|http://azure.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g; s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
+                /etc/apt/sources.list.d/ubuntu.sources
+            fi
+            sudo apt-get clean
+            sudo apt-get "${apt_options[@]}" -qq update
+            sudo apt-get "${apt_options[@]}" -qq install -y \
+              --no-install-recommends "${packages[@]}"
+          fi
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown "$USER:$USER" /workdir
+          df -hT
+
+      - name: Clone ImmortalWrt MT798x 24.10-6.6 source
+        working-directory: /workdir
+        run: |
+          git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" openwrt
+          ln -s /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+          cd openwrt
+          git rev-parse HEAD
+
+      - name: Update and install feeds
+        working-directory: /workdir/openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load AX6000 upstream base config
+        working-directory: /workdir/openwrt
+        run: |
+          BASE_CONFIG='defconfig/mt7986-ax6000_dae.config'
+          if [ ! -s "$BASE_CONFIG" ]; then
+            echo "::error::Missing or empty upstream base config: $BASE_CONFIG"
+            exit 1
+          fi
+          cp "$BASE_CONFIG" .config
+
+          if grep -qx 'CONFIG_TARGET_mediatek_mt7986=y' .config; then
+            sed '/^CONFIG_TARGET_mediatek_mt7986=y$/d' .config > .config.normalized
+            mv .config.normalized .config
+            if ! grep -qx 'CONFIG_TARGET_mediatek_filogic=y' .config; then
+              echo 'CONFIG_TARGET_mediatek_filogic=y' >> .config
+            fi
+            echo 'Normalized legacy MT7986 target to mediatek/filogic.'
+          fi
+
+          for required_config in \
+            'CONFIG_TARGET_mediatek=y' \
+            'CONFIG_TARGET_mediatek_filogic=y' \
+            'CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y'; do
+            if ! grep -qx "$required_config" .config; then
+              echo "::error::Upstream base config is missing: $required_config"
+              exit 1
+            fi
+          done
+
+      - name: Apply AX6000 24.10 customization
+        working-directory: /workdir/openwrt
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/scripts/customize-24.10.sh"
+          "$GITHUB_WORKSPACE/scripts/customize-24.10.sh"
+
+      - name: Validate H-da 110M configuration
+        working-directory: /workdir/openwrt
+        run: |
+          for required_config in \
+            'CONFIG_TARGET_mediatek=y' \
+            'CONFIG_TARGET_mediatek_filogic=y' \
+            'CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-ubootmod=y' \
+            'CONFIG_PACKAGE_firewall4=y' \
+            'CONFIG_PACKAGE_nftables-json=y' \
+            'CONFIG_PACKAGE_dnsmasq-full=y' \
+            'CONFIG_PACKAGE_kmod-tun=y' \
+            'CONFIG_PACKAGE_kmod-inet-diag=y' \
+            'CONFIG_PACKAGE_kmod-nft-tproxy=y' \
+            'CONFIG_PACKAGE_luci-compat=y' \
+            'CONFIG_PACKAGE_luci-app-openclash=y' \
+            'CONFIG_PACKAGE_luci-theme-argon=y' \
+            'CONFIG_PACKAGE_luci-app-argon-config=y'; do
+            if ! grep -qx "$required_config" .config; then
+              echo "::error::Final configuration is missing: $required_config"
+              exit 1
+            fi
+          done
+
+          if grep -Eq '^CONFIG_TARGET(_DEVICE)?_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000(-stock)?=y$' .config; then
+            echo '::error::A non-110M AX6000 partition-layout target is active.'
+            exit 1
+          fi
+
+          DTS='target/linux/mediatek/dts/mt7986a-xiaomi-redmi-router-ax6000-ubootmod.dts'
+          test -s "$DTS"
+          grep -Eq 'reg = <0x600000[[:space:]]+0x6e00000>;' "$DTS"
+
+          DEVICE_DEFINITION="$(sed -n \
+            '/define Device\/xiaomi_redmi-router-ax6000-ubootmod/,/TARGET_DEVICES += xiaomi_redmi-router-ax6000-ubootmod/p' \
+            target/linux/mediatek/image/filogic.mk)"
+          grep -Fq 'IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata' \
+            <<< "$DEVICE_DEFINITION"
+          if grep -Fq 'IMAGES := sysupgrade.itb' <<< "$DEVICE_DEFINITION"; then
+            echo '::error::The selected profile is the official FIT/ITB layout, not H-da 110M.'
+            exit 1
+          fi
+
+          test -x files/etc/openclash/core/clash_meta
+          grep -q "192.168.6.1" files/etc/uci-defaults/99-customer-defaults
+          grep -q "255.255.255.0" files/etc/uci-defaults/99-customer-defaults
+          grep -q "#5e72e4" files/etc/uci-defaults/99-customer-defaults
+          grep -q '^root::' package/base-files/files/etc/shadow
+
+          for excluded_package in \
+            luci-app-passwall \
+            luci-app-ssr-plus \
+            luci-app-adguardhome \
+            luci-app-mosdns \
+            luci-app-dockerman \
+            luci-app-store; do
+            if grep -qx "CONFIG_PACKAGE_${excluded_package}=y" .config; then
+              echo "::error::Excluded package is active: $excluded_package"
+              exit 1
+            fi
+          done
+          echo 'H-da 110M configuration validation passed.'
+
+      - name: Download sources
+        working-directory: /workdir/openwrt
+        run: |
+          make download -j8
+          find dl -size -1024c -print -delete || true
+
+      - name: Compile firmware
+        working-directory: /workdir/openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Collect and verify H-da 110M firmware
+        working-directory: /workdir/openwrt
+        run: |
+          TARGET_DIR='bin/targets/mediatek/filogic'
+          test -d "$TARGET_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+
+          while IFS= read -r -d '' image; do
+            basename="$(basename "$image")"
+            case "$basename" in
+              *xiaomi_redmi-router-ax6000-ubootmod-squashfs-sysupgrade.bin)
+                cp -v "$image" "$GITHUB_WORKSPACE/output/"
+                ;;
+              *)
+                echo "::error::Refusing unexpected AX6000 image: $basename"
+                exit 1
+                ;;
+            esac
+          done < <(find "$TARGET_DIR" -maxdepth 1 -type f \
+            \( -name '*xiaomi_redmi-router-ax6000*.bin' \
+               -o -name '*xiaomi_redmi-router-ax6000*.itb' \) -print0)
+
+          cp .config "$GITHUB_WORKSPACE/output/build.config"
+          cp files/etc/ax6000-build-info "$GITHUB_WORKSPACE/output/build-info.txt"
+          find "$TARGET_DIR" -maxdepth 1 -type f -name '*.manifest' \
+            -exec cp -v {} "$GITHUB_WORKSPACE/output/" \;
+
+          cd "$GITHUB_WORKSPACE/output"
+          FIRMWARE_COUNT="$(find . -maxdepth 1 -type f \
+            -name '*xiaomi_redmi-router-ax6000-ubootmod-squashfs-sysupgrade.bin' \
+            | wc -l)"
+          test "$FIRMWARE_COUNT" -eq 1
+          test "$(find . -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 1
+          test "$(find . -maxdepth 1 -type f -name '*.itb' | wc -l)" -eq 0
+
+          find . -maxdepth 1 -type f ! -name sha256sums -print0 \
+            | sort -z | xargs -0 sha256sum > sha256sums
+          sha256sum -c sha256sums
+
+          echo '===== Verified output ====='
+          ls -lh
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Redmi-AX6000-ImmortalWrt-24.10-6.6-Hanwckf-110M-OpenClash-Argon
+          path: output/*
+          if-no-files-found: error
+          retention-days: 30
