@@ -1,7 +1,7 @@
 name: RB06 25.12.2 MTK 110M Argon Lite
 on:
   push:
-    branches: ['build/rb06-25.12.2-110m-honk']
+    branches: [main]
     paths: ['rb06-2512/**', '.github/workflows/rb06-2512.yml']
   workflow_dispatch:
 permissions:

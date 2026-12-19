@@ -1,58 +1,17 @@
-# Redmi AX6000 ImmortalWrt 云编译
+# Redmi AX6000 (RB06) · ImmortalWrt 25.12.2 Argon Lite
 
-这个仓库保留两套相互独立的 Redmi AX6000 固件构建。它们使用不同源码、目标和分区布局，刷写前必须按当前 U-Boot 选择，不能仅凭系统版本互换。
+本仓库只维护 **110 MiB 单 UBI 分区** 的定制固件。基于 ImmortalWrt v25.12.2，移植 MTK 闭源无线驱动，含中文 LuCI 和 Argon。管理地址为 `192.168.6.1`。
 
-## ImmortalWrt 24.10-6.6：H 大 110M
+**适用范围** 仅限已确认使用 `immortalwrt-110m` 的第三方引导环境。UBI 起始地址为 `0x600000`，长度为 `0x6e00000`。禁止从小米原厂管理界面、default 布局或官方 OpenWrt U-Boot 布局直接刷写。
 
-- 工作流：`Build Redmi AX6000 ImmortalWrt 24.10-6.6 H-da 110M`
-- 源码：`padavanonly/immortalwrt-mt798x-6.6`
-- 分支：`openwrt-24.10-6.6`
-- 设备目标：`xiaomi_redmi-router-ax6000-ubootmod`
-- 布局：H 大 `immortalwrt-110m`，UBI 为 `0x600000 + 0x6e00000`
-- 固件格式：`squashfs-sysupgrade.bin`
-- Artifact：`Redmi-AX6000-ImmortalWrt-24.10-6.6-Hanwckf-110M-OpenClash-Argon`
+## 云编译
 
-Artifact 中必须存在且只存在一个固件：
+打开 [RB06 25.12.2 MTK 110M Argon Lite](https://github.com/carlzoe2020/ax6000/actions/workflows/rb06-2512.yml)，选择 **Run workflow**，分支选 `main`。推送到主分支的构建脚本和工作流变更也会触发构建。私有仓库构建会使用账户的 Actions 计算额度。
 
-`*xiaomi_redmi-router-ax6000-ubootmod-squashfs-sysupgrade.bin`
+成功后下载 `RB06-25.12.2-MTK-110M-Argon-Lite`，解压并在该目录执行 `sha256sum -c sha256sums`。固件名以 `xiaomi_redmi-router-ax6000-110m-squashfs-sysupgrade.bin` 结尾。只有通过镜像检查的构建才会上传固件，检查不涵盖实机启动和无线测试。
 
-这个文件虽然带 `ubootmod`，但对应的是上述第三方 H 大 110M 布局，不是官方 ImmortalWrt 24.10/25.12 的 FIT/`sysupgrade.itb` 布局。
+## 自行安装插件
 
-## ImmortalWrt 23.05.7：custom U-Boot
+不预装 OpenClash、Mihomo、honk 或 doona。保留内核 BTF 和网络命名空间。需要额外内核模块时，按需使用同一次构建的 `RB06-25.12.2-110M-optional-kmods`，不要混装官方内核模块。
 
-- 工作流：`Build Redmi AX6000 ImmortalWrt 23.05.7`
-- 官方源码：`immortalwrt/immortalwrt`，固定 tag `v23.05.7`
-- 设备目标：`xiaomi_redmi-router-ax6000`，文件名没有 `stock` 或 `ubootmod`
-- 布局：custom U-Boot layout
-- 固件格式：`squashfs-factory.bin` 和 `squashfs-sysupgrade.bin`
-- Artifact：`Redmi-AX6000-ImmortalWrt-23.05.7-Custom-Uboot-OpenClash-Argon`
-
-## 两套固件的共同定制
-
-- Firewall4/nftables
-- OpenClash
-- 预置 ARM64 Mihomo core
-- Argon 主题和 Argon 设置页
-- 默认紫色：`#5e72e4`；深色紫色：`#483d8b`
-- 默认管理地址：`192.168.6.1/24`
-- 默认用户名：`root`
-- 初始密码：空
-- 不预装 Docker、PassWall、SSR Plus、AdGuardHome、MosDNS 或 iStore
-
-## 运行云编译
-
-打开仓库的 **Actions** 页面，按布局选择对应工作流，然后点击 **Run workflow**。修改各自工作流或定制脚本时也会触发对应构建。
-
-构建完成后下载对应 Artifact，并在刷写前执行：
-
-```sh
-sha256sum -c sha256sums
-```
-
-所有文件都必须显示 `OK`。还要再次核对完整文件名、当前 U-Boot 和分区布局。
-
-## 安全说明
-
-GitHub Actions 编译成功只能证明源码编译、产物筛选和校验通过，不能证明路由器已经实机启动。错误布局有可能被 U-Boot 接受并写入错误分区，而不只是提示“无法刷入”。不要强制刷写被系统拒绝的固件，也不要把 H 大 110M `.bin` 用于官方 OpenWrt U-Boot layout。
-
-空密码只用于首次配置。设备上线后应立即设置独立密码，且在设置密码前不得把 LuCI 或 SSH 暴露到公网。
+[详细配置与使用说明](rb06-2512/README.md)
