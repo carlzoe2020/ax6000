@@ -36,12 +36,18 @@ with tempfile.TemporaryDirectory() as d:
         with root.open('wb') as f:
             shutil.copyfileobj(t.extractfile(prefix+'root'),f)
     names=cmd('unsquashfs','-ls',root).splitlines()
-    for item in ('www/luci-static/argon','etc/uci-defaults/zz-rb06-profile'):
+    for item in ('usr/bin/honk-core','etc/init.d/honk','etc/init.d/openclash',
+                 'etc/openclash/core/clash_meta','usr/share/luci/menu.d/luci-app-honk.json',
+                 'www/luci-static/argon','etc/uci-defaults/zz-rb06-profile'):
         assert 'squashfs-root/'+item in names,item
     assert any('mt_wifi.ko' in n for n in names),'MTK Wi-Fi module missing'
-    blocked=('openclash','clash_meta','mihomo','/honk','luci-app-honk','doona','luci-lib-daeuniverse')
-    unexpected=[n for n in names if any(k in n.lower() for k in blocked)]
-    assert not unexpected,unexpected[:10]
+    for item in ('usr/bin/honk-core','etc/openclash/core/clash_meta'):
+        data=sp.check_output(['unsquashfs','-cat',root,item])
+        assert len(data)>1024**2 and data[:4]==b'\x7fELF' and data[18:20]==b'\xb7\x00',item
+    defaults=cmd('unsquashfs','-cat',root,'etc/uci-defaults/zz-rb06-profile')
+    for setting in ("openclash.config.enable='0'", "honk.config.enabled='0'"):
+        assert setting in defaults,setting
+    print(f'Firmware {image.stat().st_size/2**20:.1f} MiB. Measure overlay on the device.')
     shutil.copy(meta,'provenance/')
 optional=P('optional-kmods')
 optional.mkdir(exist_ok=True)

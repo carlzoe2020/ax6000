@@ -1,4 +1,4 @@
-name: RB06 25.12.2 MTK 110M Argon Lite
+name: RB06 25.12.2 MTK 110M Argon OpenClash honk
 on:
   push:
     branches: [main]
@@ -7,13 +7,15 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: rb06-2512-lite-${{ github.ref }}
+  group: rb06-2512-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
+      CCACHE_MAXSIZE: 1200M
+      CCACHE_COMPILERCHECK: content
       TZ: Asia/Shanghai
       DEBIAN_FRONTEND: noninteractive
     steps:
@@ -36,33 +38,117 @@ jobs:
           df -h .
       - name: Check feeds and defconfig
         run: bash rb06-2512/build.sh config
-      - name: Fetch sources
-        run: cd firmware && make -j6 download || make -j1 download V=s
-      - name: Cross-compile
+      - name: Generate cache fingerprints
+        id: keys
+        run: bash rb06-2512/cache-key.sh
+      - name: Restore source downloads
+        id: dl
+        uses: actions/cache/restore@v5
+        with:
+          path: firmware/dl
+          key: rb06-v1-dl-${{ steps.keys.outputs.dl }}
+          restore-keys: rb06-v1-dl-
+      - name: Download missing sources and verify hashes
+        run: bash rb06-2512/compile.sh sources
+      - name: Save downloads before compiling
+        if: steps.dl.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: firmware/dl
+          key: rb06-v1-dl-${{ steps.keys.outputs.dl }}
+      - name: Restore matching host tools and cross compiler
+        id: tc
+        uses: actions/cache/restore@v5
+        with:
+          key: rb06-v1-tc-${{ steps.keys.outputs.tc }}
+          path: |
+            firmware/staging_dir/host
+            firmware/staging_dir/toolchain-*
+            firmware/build_dir/host
+            firmware/build_dir/toolchain-*
+      - name: Restore C and C++ object cache
+        id: cc
+        uses: actions/cache/restore@v5
+        with:
+          path: firmware/.ccache
+          key: rb06-v1-cc-${{ steps.keys.outputs.tc }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rb06-v1-cc-${{ steps.keys.outputs.tc }}-
+      - name: Build host tools
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: bash rb06-2512/compile.sh tools
+      - name: Build cross compiler
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: bash rb06-2512/compile.sh toolchain
+      - name: Check compiler before saving
         run: |
           cd firmware
-          if ! make -j"$(nproc)"; then
-            make -j1 V=s > "$RUNNER_TEMP/retry.log" 2>&1 || {
-              tail -n 180 "$RUNNER_TEMP/retry.log" | cut -c1-600 | tee ../provenance/failure.txt
-              exit 1
-            }
-          fi
-      - name: Check image and root filesystem
-        run: python3 rb06-2512/verify.py
-      - uses: actions/upload-artifact@v6
+          staging_dir/toolchain-*/bin/aarch64*-gcc -dumpmachine | grep aarch64
+          test -x staging_dir/host/bin/ccache
+          du -sh staging_dir/host staging_dir/toolchain-* build_dir/host build_dir/toolchain-* dl
+      - name: Save toolchain before kernel and packages
+        if: steps.tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
         with:
-          name: RB06-25.12.2-MTK-110M-Argon-Lite
+          key: rb06-v1-tc-${{ steps.keys.outputs.tc }}
+          path: |
+            firmware/staging_dir/host
+            firmware/staging_dir/toolchain-*
+            firmware/build_dir/host
+            firmware/build_dir/toolchain-*
+      - name: Cross-compile kernel, drivers, applications and ImageBuilder
+        run: bash rb06-2512/compile.sh firmware
+      - name: Record cache statistics and disk space
+        if: ${{ !cancelled() && steps.cc.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          cd firmware
+          export CCACHE_DIR="$PWD/.ccache"
+          {
+            echo '### RB06 cache'
+            echo 'Downloads exact hit: ${{ steps.dl.outputs.cache-hit }}'
+            echo 'Toolchain exact hit: ${{ steps.tc.outputs.cache-hit }}'
+            echo 'Restored ccache: ${{ steps.cc.outputs.cache-matched-key }}'
+            echo '~~~'
+            ccache -s || true
+            df -h .
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep reusable objects even after compiler errors
+        if: ${{ !cancelled() && steps.cc.outcome == 'success' }}
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          key: rb06-v1-cc-${{ steps.keys.outputs.tc }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: firmware/.ccache
+      - name: Verify device, partition, kernel, both applications and image size
+        run: python3 rb06-2512/verify.py
+      - name: Upload verified firmware
+        uses: actions/upload-artifact@v6
+        with:
+          name: RB06-25.12.2-MTK-110M-Argon-OpenClash-honk
           path: result/
           if-no-files-found: error
           retention-days: 14
-      - name: Save matching kernel packages separately
+      - name: Upload matching kernel packages
         uses: actions/upload-artifact@v6
         with:
-          name: RB06-25.12.2-110M-optional-kmods
+          name: RB06-25.12.2-110M-kmods
           path: optional-kmods/
           if-no-files-found: error
           retention-days: 14
-      - name: Save configuration and logs on failure
+      - name: Prepare standalone ImageBuilder with matching overlay
+        run: bash rb06-2512/builder.sh
+      - name: Upload standalone ImageBuilder
+        uses: actions/upload-artifact@v6
+        with:
+          name: RB06-25.12.2-110M-ImageBuilder
+          path: builder/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
         with:
@@ -71,3 +157,29 @@ jobs:
             firmware/logs/**/compile.txt
             provenance/
           retention-days: 4
+
+  # No build code or external checkout in this maintenance job.
+  prune:
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Retain two newest snapshots per RB06 cache type only
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/caches"
+          gh api "$api?per_page=100&ref=refs/heads/main" --paginate --slurp > "$RUNNER_TEMP/list.json"
+          for kind in dl tc cc; do
+            jq -r --arg prefix "rb06-v1-$kind-" '
+              [.[].actions_caches[] | select(.ref=="refs/heads/main" and (.key|startswith($prefix)))]
+              | sort_by(.last_accessed_at) | reverse | .[2:][] | .id
+            ' "$RUNNER_TEMP/list.json" | while read -r id; do
+              gh api -X DELETE "$api/$id"
+            done
+          done
