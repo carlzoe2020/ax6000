@@ -17,9 +17,11 @@ jobs:
       TZ: Asia/Shanghai
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Prepare release, MTK drivers and ARM64 packages
+        run: bash rb06-2512/build.sh prepare
       - name: Prepare Linux runner
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
@@ -32,8 +34,6 @@ jobs:
             pkgconf python3 python3-ply python3-pyelftools python3-setuptools python3-venv re2c rsync scons \
             squashfs-tools swig unzip wget xxd xsltproc zlib1g-dev zstd
           df -h .
-      - name: Prepare release, MTK drivers and ARM64 packages
-        run: bash rb06-2512/build.sh prepare
       - name: Check feeds and defconfig
         run: bash rb06-2512/build.sh config
       - name: Fetch sources
@@ -44,7 +44,7 @@ jobs:
           make -j"$(nproc)" || make -j1 V=s
       - name: Check image and root filesystem
         run: python3 rb06-2512/verify.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: RB06-25.12.2-MTK-110M-Argon-OpenClash-honk
           path: result/
@@ -52,7 +52,7 @@ jobs:
           retention-days: 14
       - name: Save configuration and logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: RB06-diagnostics
           path: |

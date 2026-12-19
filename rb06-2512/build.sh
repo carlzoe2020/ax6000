@@ -16,8 +16,11 @@ prepare)
   git init -q firmware
   fetch firmware immortalwrt/immortalwrt "$release"
   git -C firmware checkout --detach "$release"
-  fetch firmware immortalwrt/immortalwrt "$cutoff"
-  fetch firmware chasey-dev/immortalwrt-mt798x-rebase "$mtk"
+  git init -q cutoff
+  git init -q donor
+  fetch cutoff immortalwrt/immortalwrt "$cutoff"
+  fetch donor chasey-dev/immortalwrt-mt798x-rebase "$mtk"
+  printf '%s\n' "$root/cutoff/.git/objects" "$root/donor/.git/objects" > firmware/.git/objects/info/alternates
   git init -q dae
   fetch dae daeuniverse/openwrt-packages "$dae"
   git -C dae checkout --detach "$dae"
