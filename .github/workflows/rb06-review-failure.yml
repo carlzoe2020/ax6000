@@ -1,0 +1,19 @@
+name: Diagnose RB06 build 50468299053
+on:
+  push:
+    branches: ['build/rb06-25.12.2-110m-honk']
+    paths: ['.github/workflows/rb06-review-failure.yml']
+permissions:
+  actions: read
+jobs:
+  summarize:
+    if: github.event.head_commit.message == 'Diagnose failed RB06 cross compilation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Show compiler errors only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/155723308312/logs" > "$RUNNER_TEMP/build.log"
+          grep -aEi 'fatal error:|error:|undefined reference|No rule to make|No space left|failed to build|\*\*\* \[|failed to download|cannot find |patch failed|hunk .*failed|conflicts with' "$RUNNER_TEMP/build.log" | tail -45 | cut -c1-450 | sed 's/^/log /' || true
