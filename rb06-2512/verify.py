@@ -36,12 +36,20 @@ with tempfile.TemporaryDirectory() as d:
         with root.open('wb') as f:
             shutil.copyfileobj(t.extractfile(prefix+'root'),f)
     names=cmd('unsquashfs','-ls',root).splitlines()
-    for item in ('usr/bin/honk-core','etc/init.d/honk','etc/init.d/openclash',
-                 'etc/openclash/core/clash_meta','www/luci-static/argon','etc/uci-defaults/zz-rb06-profile'):
+    for item in ('www/luci-static/argon','etc/uci-defaults/zz-rb06-profile'):
         assert 'squashfs-root/'+item in names,item
     assert any('mt_wifi.ko' in n for n in names),'MTK Wi-Fi module missing'
-    assert any('/menu.d/luci-app-honk.json' in n or '/view/honk/' in n or '/menu.d/honk.json' in n for n in names),'honk LuCI missing'
+    blocked=('openclash','clash_meta','mihomo','/honk','luci-app-honk','doona','luci-lib-daeuniverse')
+    unexpected=[n for n in names if any(k in n.lower() for k in blocked)]
+    assert not unexpected,unexpected[:10]
     shutil.copy(meta,'provenance/')
+optional=P('optional-kmods')
+optional.mkdir(exist_ok=True)
+for pkg in (tree/'bin/targets/mediatek/filogic').rglob('kmod-*'):
+    if pkg.is_file() and pkg.suffix in {'.apk','.ipk'}:
+        shutil.copy2(pkg,optional)
+assert any(optional.glob('kmod-*')), 'missing kernel module packages'
+(optional/'sha256sums').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(optional.glob('kmod-*'))))
 dest=P('result')
 shutil.copytree('provenance',dest)
 shutil.copy2(image,dest)

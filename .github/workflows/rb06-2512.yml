@@ -1,4 +1,4 @@
-name: RB06 25.12.2 MTK 110M Argon OpenClash honk
+name: RB06 25.12.2 MTK 110M Argon Lite
 on:
   push:
     branches: ['build/rb06-25.12.2-110m-honk']
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: rb06-2512-honk-${{ github.ref }}
+  group: rb06-2512-lite-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Prepare release, MTK drivers and ARM64 packages
+      - name: Prepare release, MTK drivers and 110M layout
         run: bash rb06-2512/build.sh prepare
       - name: Prepare Linux runner
         run: |
@@ -41,13 +41,25 @@ jobs:
       - name: Cross-compile
         run: |
           cd firmware
-          make -j"$(nproc)" || make -j1 V=s
+          if ! make -j"$(nproc)"; then
+            make -j1 V=s > "$RUNNER_TEMP/retry.log" 2>&1 || {
+              tail -n 180 "$RUNNER_TEMP/retry.log" | cut -c1-600 | tee ../provenance/failure.txt
+              exit 1
+            }
+          fi
       - name: Check image and root filesystem
         run: python3 rb06-2512/verify.py
       - uses: actions/upload-artifact@v6
         with:
-          name: RB06-25.12.2-MTK-110M-Argon-OpenClash-honk
+          name: RB06-25.12.2-MTK-110M-Argon-Lite
           path: result/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Save matching kernel packages separately
+        uses: actions/upload-artifact@v6
+        with:
+          name: RB06-25.12.2-110M-optional-kmods
+          path: optional-kmods/
           if-no-files-found: error
           retention-days: 14
       - name: Save configuration and logs on failure
@@ -56,7 +68,6 @@ jobs:
         with:
           name: RB06-diagnostics
           path: |
-            firmware/.config
             firmware/logs/**/compile.txt
             provenance/
           retention-days: 4

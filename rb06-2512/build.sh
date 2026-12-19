@@ -5,7 +5,6 @@ tools=$root/rb06-2512
 release=4fc16f2985a358bd43bb522e43f05395fcbd6ed5
 mtk=6b6cb49719cc3ec228ee373fe767ddf48c525a70
 cutoff=7e9c221aed5a738a24d2665dc80184a84c9ec595
-dae=2feceaca37f9f54754a95a574a86220f508854ac
 fetch() {
   git -C "$1" -c protocol.version=2 fetch --no-tags --depth=1 "https://github.com/$2.git" "$3"
   test "$(git -C "$1" rev-parse FETCH_HEAD)" = "$3"
@@ -21,9 +20,6 @@ prepare)
   fetch cutoff immortalwrt/immortalwrt "$cutoff"
   fetch donor chasey-dev/immortalwrt-mt798x-rebase "$mtk"
   printf '%s\n' "$root/cutoff/.git/objects" "$root/donor/.git/objects" > firmware/.git/objects/info/alternates
-  git init -q dae
-  fetch dae daeuniverse/openwrt-packages "$dae"
-  git -C dae checkout --detach "$dae"
   cd firmware
   # Keep 25.12.2's release metadata, feeds, base userspace and toolchain.
   # Take the full matching generic + target patch stack and kernel packages.
@@ -37,12 +33,15 @@ prepare)
   grep -F '25.12.2' include/version.mk
   grep -F 'r38135-0c4cd0f9920a' include/version.mk
   cp feeds.conf.default ../provenance/
-  printf '%s\n' "$release" "$mtk" "$cutoff" "$dae" > ../provenance/commits.txt
-  python3 "$tools/packages.py"
+  printf '%s\n' "$release" "$mtk" "$cutoff" > ../provenance/commits.txt
   ;;
 config)
   cd firmware
   ./scripts/feeds update -a
+  # The archived Rust 1.96.0 CI LLVM binary returned HTTP 404.
+  rust=feeds/packages/lang/rust/Makefile
+  sed -i 's/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' "$rust"
+  grep -F -- '--set=llvm.download-ci-llvm=false' "$rust"
   ./scripts/feeds install -a
   python3 "$tools/config.py"
   make defconfig
