@@ -40,7 +40,7 @@ prepare)
   printf '%s\n' "$release" "$mtk" "$cutoff" "$dae" > ../provenance/commits.txt
   python3 "$tools/packages.py"
   # Keep source timestamps stable across identical fresh checkouts.
-  stamp=$(git show -s --format=%ct "$mtk")
+  stamp=$(git -C ../donor log -1 --format=%ct "$mtk")
   find tools toolchain include -exec touch -h -d "@$stamp" {} +
   ;;
 config)
